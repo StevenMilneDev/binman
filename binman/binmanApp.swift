@@ -1,14 +1,7 @@
 import SwiftUI
+import ActivityKit
 import BackgroundTasks
 import UserNotifications
-
-struct Home: Codable {
-    let address: String
-    let postcode: String
-    let url: URL
-    let days: [CollectionDay]
-    let checked: Date
-}
 
 @MainActor @Observable
 final class Schedule {
@@ -16,17 +9,43 @@ final class Schedule {
     var home = UserDefaults.standard.data(forKey: "home").flatMap { try? JSONDecoder().decode(Home.self, from: $0) }
     var busy = false
     var message: String?
-    var status = UNAuthorizationStatus.notDetermined
-    var count = 0
+    var scheduled: ReminderPlan.Entry?
+    var minutes = ReminderPlan.minutes
     var reminderError: String?
-    private let center = UNUserNotificationCenter.current()
+
+
+    private(set) var remindersEnabled: Bool
+
+    init() {
+        ReminderPlan.initializePreference()
+        remindersEnabled = ReminderPlan.enabled
+    }
+
+    func unscheduleAll() async {
+        guard let home else { return }
+        ReminderPlan.reset(for: home)
+        remindersEnabled = false
+        scheduled = nil
+        reminderError = nil
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        for activity in Activity<Reminder>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
 
     func planRefresh() {
+        #if !targetEnvironment(simulator)
         guard home != nil else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.taskID)
         request.earliestBeginDate = Date.now.addingTimeInterval(12 * 3600)
         do { try BGTaskScheduler.shared.submit(request) }
-        catch { message = "Open the app regularly to refresh dates. Background refresh is unavailable." }
+        catch {
+            message = "Background refresh couldn’t be scheduled. Open Binman to refresh collection dates."
+            print("Background refresh: \(error)")
+        }
+        #endif
     }
 
     func update(search: Council.Search? = nil, id: String? = nil) async {
@@ -49,94 +68,65 @@ final class Schedule {
             home = updated
             planRefresh()
         } catch { message = error.localizedDescription }
-        await schedule(ask: search != nil && home?.url.lastPathComponent == id)
+        if UIApplication.shared.applicationState == .active { await reconcile() }
     }
 
     func retry() async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        await schedule(ask: true)
+        await reconcile()
     }
 
-    private func reminderContent(for day: CollectionDay) -> UNNotificationContent {
-        let content = UNMutableNotificationContent()
-        let markers = day.colours.map(\.marker).joined()
-        content.title = "\(markers) \(day.binNames) · Put out tonight"
-        if let attachment = try? day.binAttachment() { content.attachments = [attachment] }
-        content.body = "Tomorrow’s collection · \(day.bins)"
-        content.sound = .default
-        return content
-    }
-
-    #if DEBUG
     func previewReminder(for day: CollectionDay) async throws {
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
-        let request = UNNotificationRequest(identifier: "preview-\(UUID())",
-                                            content: reminderContent(for: day), trigger: trigger)
-        try await center.add(request)
+        for activity in Activity<Reminder>.activities where activity.attributes.preview {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        try Reminder(day: day, property: "", stage: .evening, preview: true)
+            .schedule(at: .now.addingTimeInterval(2))
     }
-    #endif
 
-    func schedule(ask: Bool) async {
+    private func reconcile() async {
+        guard let home else { return }
+        // Retire the previous version’s local reminders, including pending snoozes.
+        let center = UNUserNotificationCenter.current()
+        let old = await center.pendingNotificationRequests().map(\.identifier).filter {
+            $0.hasPrefix("bin-") || $0.hasPrefix("snooze-") || $0.hasPrefix("preview-")
+        }
+        if !old.isEmpty { center.removePendingNotificationRequests(withIdentifiers: old) }
         reminderError = nil
+        scheduled = nil
+        guard remindersEnabled else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            reminderError = "Enable Live Activities for Binman in Settings."
+            return
+        }
         do {
-            status = await center.notificationSettings().authorizationStatus
-            if ask && status == .notDetermined {
-                let granted = try await center.requestAuthorization(options: [.alert, .sound])
-                status = await center.notificationSettings().authorizationStatus
-                guard granted else { count = 0; return }
-            }
-            guard status == .authorized || status == .provisional, let home else { count = 0; return }
-            let pending = await center.pendingNotificationRequests()
-            let upcoming = home.days.filter { $0.reminder > .now }.prefix(60)
-            let ids = upcoming.map { "bin-\(Int($0.date.timeIntervalSince1970))" }
-            let obsolete = pending.map(\.identifier).filter { $0.hasPrefix("bin-") && !ids.contains($0) }
-            if !obsolete.isEmpty { center.removePendingNotificationRequests(withIdentifiers: obsolete) }
-            count = 0
-            for (id, day) in zip(ids, upcoming) {
-                let content = reminderContent(for: day)
-                let parts = CollectionDay.uk.dateComponents([.year,.month,.day,.hour,.minute,.timeZone], from: day.reminder)
-                let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-                let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-                do {
-                    try await center.add(request)
-                } catch {
-                    // After a simulator restart, permission can be ready before the notification service.
-                    guard await center.notificationSettings().authorizationStatus == .authorized else { throw error }
-                    try await Task.sleep(for: .seconds(1))
-                    try await center.add(request)
-                }
-                count += 1
-            }
+            scheduled = try await ReminderPlan.sync(home: home)
         } catch {
-            status = await center.notificationSettings().authorizationStatus
-            count = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix("bin-") }.count
-            if status != .denied {
-                #if targetEnvironment(simulator)
-                reminderError = "iOS couldn’t save all reminders. If retrying fails, restart the simulator and reopen Binman."
-                #else
-                reminderError = "iOS couldn’t save all reminders. Check notification settings and try again."
-                #endif
-            }
-            print("Binman notification error: \(error as NSError)")
+            reminderError = "Couldn’t schedule the next Live Activity. Try again."
+            print("ActivityKit: \(error)")
         }
     }
-}
 
-final class Alerts: NSObject, UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+    func changeTime(_ value: Int) async {
+        ReminderPlan.enabled = true
+        remindersEnabled = true
+        minutes = value
+        ReminderPlan.minutes = value
+        await retry()
+    }
+
+    func skip(_ entry: ReminderPlan.Entry) async {
+        guard let home, scheduled == entry else { return }
+        ReminderPlan.finish(entry.day, for: home)
+        await retry()
     }
 }
 
 @main
 struct binmanApp: App {
     @State private var schedule = Schedule()
-    private let alerts = Alerts()
-
-    init() { UNUserNotificationCenter.current().delegate = alerts }
-
     var body: some Scene {
         WindowGroup { ContentView(schedule: schedule) }
             .backgroundTask(.appRefresh(Schedule.taskID)) {

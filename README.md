@@ -3,14 +3,22 @@ Notifies you when you need to take your bin out
 
 ## Using Binman
 
-Open `binman.xcodeproj` in Xcode, select your signing team for the binman target and run on an iPhone with iOS 17 or later. Enter a North Yorkshire postcode, select the property and allow notifications.
+Open `binman.xcodeproj` in Xcode, select your signing team for the binman target and run on an iPhone with iOS 26 or later. Enter a North Yorkshire postcode, select the property, then tap **Set up reminders** to choose a time and enable Live Activities.
 
 Binman saves the postcode, property and calendar locally. It sends the postcode and property identifier to [North Yorkshire Council](https://www.northyorks.gov.uk/bin-calendar/lookup) to look up collections. No separate notification server is needed.
 
-The app schedules one local notification at 7 pm London time the evening before each collection, combining bins due on the same day. It queues up to 60 future reminders. A reminder whose time has already passed is skipped.
+Binman schedules one Live Activity at a time, initially at 7 pm UK time the evening before collection. Tap the reminder in the Live Activity section to save a different default UK time or unschedule that collection. Unscheduling skips that date and queues the next eligible collection. Times that have already passed are skipped. Active and snoozed reminders keep their existing time.
 
-Opening the app or pulling down on the list refreshes the calendar. Binman also requests background refresh, which iOS schedules at its discretion. Open the app regularly and check the last refresh date, especially around bank holidays. If the council is unreachable, the app keeps the last successful calendar.
+Choose **Unschedule all reminders** in the reminder settings to end current and pending activities and clear skipped dates for this address. The address, calendar and preferred time stay saved. Reminders stay off until you enable them again.
+
+Done uses the saved council calendar to queue the next reminder. Swiping away an activity or letting it expire does not run Done. Reopen Binman to recover if that happens, and periodically to refresh the calendar. On a device, iOS can also refresh cached dates in the background. Simulator builds skip background refresh. The first foreground refresh removes older local notifications and surplus pending activities.
+
+## Reminder actions
+
+Later starts a new Live Activity three hours after tapping, capped at midnight. Tap Later again for 7 am on collection day, then again for 9 am. Elapsed times are skipped. The 9 am activity offers only Done. Done ends the current activity and schedules the next eligible collection.
+
+Tap the next collection once in Debug or seven times in succession in Release to schedule a preview two seconds ahead. A gap of more than two seconds between taps resets the count. Both actions end the preview without scheduling a follow-up.
 
 ## Maintenance
 
-Council.swift uses the website's Drupal form and calendar table. Changes to those may require updating the lookup or parser. Run the binmanTests target to check parsing and UK reminder timing without network access.
+Council.swift uses the website's Drupal form and calendar table. Run binmanTests to check parsing, bin colours and UK reminder timing. The app and BinLive widget extension share the ActivityKit attributes and LiveActivityIntent in Shared.

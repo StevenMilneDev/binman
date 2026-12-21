@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>NSSupportsLiveActivities</key><true/>
+<key>CFBundleURLTypes</key>
+<array><dict>
+    <key>CFBundleURLName</key><string>dev.smilne.binman</string>
+    <key>CFBundleURLSchemes</key><array><string>binman</string></array>
+</dict></array>
 <key>UIBackgroundModes</key><array><string>fetch</string></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>dev.smilne.binman.refresh</string></array>
 </dict></plist>

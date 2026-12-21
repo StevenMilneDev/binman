@@ -1,22 +1,5 @@
 import Foundation
 
-struct CollectionDay: Codable, Identifiable {
-    var date: Date
-    var bins: String
-    var id: Date { date }
-
-    static var uk: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/London")!
-        return calendar
-    }
-
-    var reminder: Date {
-        let previous = Self.uk.date(byAdding: .day, value: -1, to: date)!
-        return Self.uk.date(bySettingHour: 19, minute: 0, second: 0, of: previous)!
-    }
-}
-
 enum Council {
     static let lookup = URL(string: "https://www.northyorks.gov.uk/bin-calendar/lookup")!
     static let ajax = URL(string: lookup.absoluteString + "?ajax_form=1&_wrapper_format=drupal_ajax")!

@@ -1,17 +1,7 @@
 import SwiftUI
-import UserNotifications
 
-enum BinColour: String, CaseIterable {
+nonisolated enum BinColour: String, CaseIterable {
     case black, blue, brown, unknown
-
-    var marker: String {
-        switch self {
-        case .black: "⚫"
-        case .blue: "🔵"
-        case .brown: "🟤"
-        case .unknown: "🗑️"
-        }
-    }
 
     var label: String {
         self == .unknown ? "Bin" : "\(rawValue.capitalized) bin"
@@ -36,7 +26,7 @@ enum BinColour: String, CaseIterable {
     }
 }
 
-extension CollectionDay {
+nonisolated extension CollectionDay {
     var colours: [BinColour] {
         // Council descriptions can themselves contain commas.
         let matches = BinColour.allCases.filter {
@@ -49,28 +39,11 @@ extension CollectionDay {
         colours.map(\.label).joined(separator: ", ")
     }
 
-    func binAttachment() throws -> UNNotificationAttachment {
-        let colours = colours
-        let symbol = UIImage(systemName: "trash.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 180))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let png = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300), format: format).pngData { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
-            let slot = 270 / CGFloat(colours.count)
-            for (index, colour) in colours.enumerated() {
-                guard let icon = symbol?.withTintColor(colour.tint, renderingMode: .alwaysOriginal) else { continue }
-                let scale = min(slot * 0.9 / icon.size.width, 226 / icon.size.height)
-                let width = icon.size.width * scale
-                let height = icon.size.height * scale
-                let centre = 15 + slot * (CGFloat(index) + 0.5)
-                icon.draw(in: CGRect(x: centre - width / 2, y: 150 - height / 2, width: width, height: height))
-            }
-        }
-        // iOS takes ownership of each attachment when the request is added.
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
-        try png.write(to: file)
-        return try UNNotificationAttachment(identifier: "bins", url: file)
+    var compactBinName: String {
+        let bins = colours
+        guard let first = bins.first, first != .unknown else { return "Bins" }
+        let name = first.rawValue.capitalized
+        return bins.count == 1 ? name : "\(name) +\(bins.count - 1)"
     }
 }
 
