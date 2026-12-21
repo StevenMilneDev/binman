@@ -111,3 +111,43 @@ extension BinTests {
         #expect(sequence == [false, false, false, false, false, false, true, false])
     }
 }
+
+extension BinTests {
+    @Test func spokenAnswersUseUKCalendarDays() throws {
+        // The spring clock change makes this UK day 23 hours long.
+        let today = try Date("2027-03-28T00:00:00Z", strategy: .iso8601)
+        let tomorrow = try Date("2027-03-28T23:00:00Z", strategy: .iso8601)
+        let waste = CollectionDay(date: today, bins: "Household waste")
+        let paper = CollectionDay(date: tomorrow, bins: "Paper, card and cardboard")
+        let days = [waste, paper]
+        #expect(CollectionQuestion.next.answer(days: days, now: today).contains("black bin"))
+        #expect(CollectionQuestion.tomorrow.answer(days: days, now: today) == "The brown bin is due tomorrow for paper, card and cardboard.")
+        #expect(CollectionQuestion.next.answer(days: days, now: tomorrow).contains("today"))
+        #expect(CollectionQuestion.tomorrow.answer(days: days, now: tomorrow).contains("refresh"))
+        #expect(CollectionQuestion.next.answer(days: nil, now: today).contains("address"))
+        #expect(CollectionQuestion.tomorrow.answer(days: [], now: today).contains("refresh"))
+        let earlier = today.addingTimeInterval(-2 * 86400)
+        #expect(CollectionQuestion.tomorrow.answer(days: days, now: earlier) == "There’s no collection tomorrow. The next one is Sunday 28 March.")
+        #expect(CollectionQuestion.next.answer(days: days, now: earlier).contains("Sunday 28 March"))
+    }
+}
+
+extension BinTests {
+    @Test func spokenReminderActions() throws {
+        let midnight = try Date("2027-01-05T00:00:00Z", strategy: .iso8601)
+        let day = CollectionDay(date: midnight, bins: "Household waste")
+        let evening = Reminder(day: day, property: "123", stage: .evening)
+        let last = Reminder(day: day, property: "123", stage: .nine)
+        let preview = Reminder(day: day, property: "", stage: .evening, preview: true)
+        let later = SpokenReminderAction.later
+        let done = SpokenReminderAction.done
+        #expect(later.decision(for: evening, property: "123", now: day.reminder) == .snooze(midnight.addingTimeInterval(-7200)))
+        #expect(later.decision(for: last, property: "123", now: midnight) == .tooLate)
+        #expect(done.decision(for: last, property: "123", now: midnight) == .complete)
+        for action in [later, done] {
+            #expect(action.decision(for: preview, property: nil, now: midnight) == .preview)
+            #expect(action.decision(for: evening, property: "456", now: midnight) == .unavailable)
+            #expect(action.decision(for: evening, property: nil, now: midnight) == .unavailable)
+        }
+    }
+}

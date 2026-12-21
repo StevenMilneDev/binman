@@ -74,7 +74,7 @@ struct BinAction: LiveActivityIntent {
 
 extension Reminder {
     @MainActor
-    static func respond(to activity: Activity<Reminder>, later: Bool) async -> Bool {
+    static func respond(to activity: Activity<Reminder>, later: Bool, now: Date = .now) async -> Bool {
         guard activity.activityState == .active || activity.activityState == .stale else { return true }
         ReminderPlan.initializePreference()
         guard ReminderPlan.enabled else {
@@ -82,7 +82,7 @@ extension Reminder {
             return true
         }
         let item = activity.attributes
-        if later, !item.preview, let next = item.next(at: .now) {
+        if later, !item.preview, let next = item.next(at: now) {
             do {
                 let followUp = Reminder(day: item.day, property: item.property, stage: next.stage)
                 try followUp.schedule(at: next.date)
