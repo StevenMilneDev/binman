@@ -6,11 +6,7 @@ import WidgetKit
 struct BinLive: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Reminder.self) { context in
-            VStack(alignment: .leading, spacing: 8) {
-                Text(context.attributes.day.binNames).font(.headline)
-                BinLabel(day: context.attributes.day).font(.subheadline)
-                Actions(context: context)
-            }.padding().activityBackgroundTint(.white).foregroundStyle(.black)
+            ActivityCard(context: context)
                 .widgetURL(Reminder.activityURL(id: context.activityID))
         } dynamicIsland: { context in
             DynamicIsland {
@@ -20,7 +16,7 @@ struct BinLive: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack {
                         BinLabel(day: context.attributes.day).font(.caption)
-                        Actions(context: context)
+                        Actions(activityID: context.activityID, canDelay: context.attributes.canDelay, failed: context.state.failed)
                     }
                 }
             } compactLeading: {
@@ -36,6 +32,67 @@ struct BinLive: Widget {
             }
             .widgetURL(Reminder.activityURL(id: context.activityID))
         }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+private struct ActivityCard: View {
+    @Environment(\.activityFamily) private var family
+    let context: ActivityViewContext<Reminder>
+
+    var body: some View {
+        if family == .small {
+            WatchCard(reminder: context.attributes, activityID: context.activityID, failed: context.state.failed)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(context.attributes.day.binNames).font(.headline)
+                BinLabel(day: context.attributes.day).font(.subheadline)
+                Actions(activityID: context.activityID, canDelay: context.attributes.canDelay, failed: context.state.failed)
+            }.padding().activityBackgroundTint(.white).foregroundStyle(.black)
+        }
+    }
+}
+
+private struct WatchCard: View {
+    let reminder: Reminder
+    let activityID: String
+    let failed: Bool
+
+    var body: some View {
+        let day = reminder.day
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                ForEach(day.colours, id: \.self) { colour in
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: colour.tint))
+                        .frame(width: 22, height: 22)
+                        .background(.white, in: Circle())
+                }
+                Text(day.colours.count == 1 ? day.binNames : day.compactBinName)
+                    .bold()
+                Spacer(minLength: 0)
+                if failed {
+                    Text("Retry").bold()
+                } else {
+                    Text(day.date, format: .dateTime.day().month(.abbreviated))
+                        .environment(\.timeZone, CollectionDay.uk.timeZone)
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(day.binNames), \(day.bins)")
+            .accessibilityValue(failed ? "Couldn’t schedule. Retry." :
+                day.date.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: CollectionDay.uk.timeZone)))
+
+            Actions(activityID: activityID, canDelay: reminder.canDelay, compact: true)
+                .labelStyle(.titleOnly)
+                .controlSize(.small)
+                .font(.caption)
+        }
+        .padding(.horizontal, 6)
     }
 }
 
@@ -50,16 +107,19 @@ private struct Icon: View {
 }
 
 private struct Actions: View {
-    let context: ActivityViewContext<Reminder>
+    let activityID: String
+    let canDelay: Bool
+    var failed = false
+    var compact = false
     var body: some View {
-        if context.state.failed { Text("Couldn’t schedule. Retry or open Binman.").font(.caption) }
-        HStack {
-            if context.attributes.canDelay {
-                Button(intent: BinAction(id: context.activityID, later: true)) {
+        if failed { Text("Couldn’t schedule. Retry or open Binman.").font(.caption) }
+        HStack(spacing: compact ? 5 : 8) {
+            if canDelay {
+                Button(intent: BinAction(id: activityID, later: true)) {
                     Label("Later", systemImage: "clock").frame(maxWidth: .infinity)
                 }.tint(Color(red: 0.25, green: 0.27, blue: 0.65))
             }
-            Button(intent: BinAction(id: context.activityID, later: false)) {
+            Button(intent: BinAction(id: activityID, later: false)) {
                 Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity)
             }.tint(Color(red: 0, green: 0.32, blue: 0.26))
         }
@@ -67,4 +127,18 @@ private struct Actions: View {
         .foregroundStyle(.white)
         .fontWeight(.semibold)
     }
+}
+
+#Preview("Watch · Smart Stack", traits: .sizeThatFitsLayout) {
+    let day = CollectionDay(date: .now, bins: "Paper, card and cardboard")
+    VStack(spacing: 12) {
+        ForEach([Reminder.Stage.evening, .nine], id: \.rawValue) { stage in
+            WatchCard(reminder: Reminder(day: day, property: "", stage: stage, preview: true),
+                      activityID: "preview", failed: false)
+                .frame(width: 170, height: 68)
+                .background(.gray.opacity(0.25), in: RoundedRectangle(cornerRadius: 18))
+        }
+    }
+    .padding()
+    .preferredColorScheme(.dark)
 }
